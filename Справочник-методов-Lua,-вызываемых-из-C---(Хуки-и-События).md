@@ -100,7 +100,7 @@
 | :--- | :--- | :--- | :--- |
 | `InternalStartQuest` | Strategic\Quests.cpp / `InternalStartQuest` (1860) → `LuaInternalQuest(quest,x,y,history,1)` | Старт квеста | Уведомляет Lua-слой о начале квеста: скрипт выставляет факты, таймеры, Journal |
 | `InternalEndQuest` | Strategic\Quests.cpp / `InternalEndQuest` (1893) → `LuaInternalQuest(quest,x,y,history,0)` | Завершение квеста | Уведомляет Lua-слой о завершении квеста: награды, факты, записи в журнал |
-| `HourlyQuestUpdate` | Strategic\Hourly Update.cpp / `HourlyQuestUpdate` (281) → `LetLuaHourlyQuestUpdate(0)` | Ежечасный стратегический тик | Скрипт обрабатывает почасовую квестовую логику (прибытие, таймауты) |
+| `HourlyQuestUpdate` | Strategic\Hourly Update.cpp / `HourlyQuestUpdate` (281) → `LetLuaHourlyQuestUpdate(0)` | ⚠️ **Отключено переключателем**: `LUA_HOURLY_QUEST_UPDATE` закомментирован в Strategic\Luaglobal.h (26) — работает C++-ветка `#else` | Скрипт обрабатывал бы почасовую квестовую логику (бордель в 4:00 и т.д.); сейчас логика захардкожена в C++ |
 | `CheckFact` | Strategic\LuaInitNPCs.cpp / `LuaCheckFact` (2370, сырой вызов 2404–2407) | Отключено: вызов закомментирован в Strategic\Quests.cpp:1142 | Прямой C++→Lua запрос факта (сейчас `CheckFact` работает только как C-функция, экспортируемая **в** Lua) |
 | `CheckForKingpinsMoneyMissing` | Strategic\LuaInitNPCs.cpp / `LuaCheckForKingpinsMoneyMissing` (2419, сырой вызов 2455–2457) | Отключено: закомментировано в Strategic Event Handler.cpp:571 | Проверка пропавших денег Кингпина (квест Деньги Кингпина) |
 | `HandleDelayedItemsArrival` | Strategic\LuaInitNPCs.cpp / `LuaHandleDelayedItemsArrival` (2469, сырой вызов 2506–2508) | Отключено: закомментировано в Strategic Event Handler.cpp:419 | Доставка отложенных посылок/предметов по расписанию |
@@ -173,10 +173,9 @@
 
 ## 10. Сводка: мёртвые / отключённые хуки (кандидаты на реанимацию)
 
-Все обёртки для них в `LuaInitNPCs.cpp` **работают** (загружают скрипт и выполняют вызов), отсутствует лишь активный вызов из игрового кода:
-
 | Lua-функция | Обёртка (LuaInitNPCs.cpp) | Место отключённого вызова |
 | :--- | :--- | :--- |
+| `HourlyQuestUpdate` | `LetLuaHourlyQuestUpdate` (2927) | Переключатель `LUA_HOURLY_QUEST_UPDATE` закомментирован в Strategic\Luaglobal.h:26 |
 | `CheckFact` | `LuaCheckFact` (2370) | Strategic\Quests.cpp:1142 (закомментировано) |
 | `CheckForKingpinsMoneyMissing` | `LuaCheckForKingpinsMoneyMissing` (2419) | Strategic Event Handler.cpp:571 |
 | `HandleDelayedItemsArrival` | `LuaHandleDelayedItemsArrival` (2469) | Strategic Event Handler.cpp:419 |
@@ -435,6 +434,176 @@
 2. **Исключения.** Ошибки скриптов пробрасываются как SGP-исключения (`SGP_THROW_IFFALSE`), старые хуки возвращают `false` при ошибке `luaL_dostring` (ошибка молча игнорируется).
 3. **Объектные классы** (`ja2_SoldierClass`, `ja2_SectorClass`, `ja2_MobileGroup`, `ja2_EnvironmentClass`) регистрируются только в долгоживущем состоянии `InitializeLua()` (lua\lua.cpp:179, вызывается из `InitOverhead`) — они доступны в консоли (`EvalLua`, sgp.cpp:642, `#ifdef LUACONSOLE`), но **не** в краткоживущих хуках `LuaScopeState`.
 4. **Дубликаты регистраций** (`CheckFact`, `CheckForMissingHospitalSupplies`, `CheckForKingpinsMoneyMissing`, `SetCurrentWorldSector`, `GetDefaultArrivalSectorX/Y`, `CheckSoldierNeutral`) безвредны: последнее `lua_register` просто перезаписывает глобал.
+
+---
+
+# ЧАСТЬ 4. Компиляционные переключатели, инфраструктура моста и точный статус всех хуков
+
+## 1. Переключатели Lua-систем (Strategic\Luaglobal.h)
+
+Включение/отключение каждого скриптового хука выполняется на этапе компиляции. Активные определения на момент анализа:
+
+```cpp
+#define LUA_QUESTS                         // Quests.lua            — ВКЛ
+#define LUA_INTERFACE_DIALOGUE             // InterfaceDialogue.lua — ВКЛ
+#define LUA_EXPLOSION_CONTROL              // ExplosionControl.lua  — ВКЛ
+#define LUA_HANDLE_QUEST_CODE_ON_SECTOR    // strategicmap.lua      — ВКЛ
+#define LUA_GAME_INIT_NEW_GAME             // GameInit.lua InitNewGame — ВКЛ
+#define LUA_GAME_INIT_NPCS                 // GameInit.lua InitNPCs    — ВКЛ
+#define LUA_INTRO                          // Intro.lua             — ВКЛ
+//#define LUA_HOURLY_QUEST_UPDATE           // HourlyUpdate.lua     — ВЫКЛ (заккомментировано!)
+#define LUA_STRATEGY_EVENT_HANDLER         // StrategicEventHandler.lua — ВКЛ
+#define LUA_STRATEGY_TOWN_LOYALTY          // StrategicTownLoyalty.lua  — ВКЛ
+#define LUA_OVERHEAD                       // Overhead.lua          — ВКЛ
+```
+
+Где проверяется каждый:
+
+| Переключатель | Файл:строка | Что делает при ВКЛ / ВЫКЛ |
+| :--- | :--- | :--- |
+| `LUA_QUESTS` | Strategic\Quests.cpp:1859, 1892 | ВКЛ: `InternalStartQuest`/`InternalEndQuest` → `LuaInternalQuest` (Lua); ВЫКЛ: C++-логика |
+| `LUA_INTERFACE_DIALOGUE` | Tactical\Interface Dialogue.cpp:1747, 5238 | ВКЛ: `HandleStuffForNPCEscorted`/`CarmenLeavesSectorCallback` → Lua; ВЫКЛ: C++ |
+| `LUA_EXPLOSION_CONTROL` | TileEngine\Explosion Control.cpp:3275 | ВКЛ: `PerformItemAction` → Lua; ВЫКЛ: C++ |
+| `LUA_HANDLE_QUEST_CODE_ON_SECTOR` | Strategic\strategicmap.cpp:2761, 2813 | ВКЛ: вход/выход из сектора → Lua; ВЫКЛ: C++ |
+| `LUA_GAME_INIT_NPCS` | Strategic\Game Init.cpp:116 | ВКЛ: `InitNPCs` → Lua `InitNPCs`; ВЫКЛ: огромный C++-блок инициализации профилей |
+| `LUA_GAME_INIT_NEW_GAME` | Strategic\Game Init.cpp:726 | ВКЛ: новая игра → Lua `InitNewGame` (+ UB: `InitCustomStrategicLayer`); ВЫКЛ: C++-письма Энрико и стартовые деньги |
+| `LUA_INTRO` | Intro.cpp:540, 574, 689 | ВКЛ: интро → Lua; ВЫКЛ: C++-последовательность роликов |
+| `LUA_HOURLY_QUEST_UPDATE` | Strategic\Hourly Update.cpp:280 | **ВЫКЛ**: почасовой апдейт квестов выполняется C++-кодом; Lua-ветка неактивна |
+| `LUA_STRATEGY_EVENT_HANDLER` | Strategic Event Handler.cpp:827 | ВКЛ: ежедневное «раннее утро» → Lua `HandleEarlyMorningEvents`; ВЫКЛ: большой C++-блок |
+| `LUA_STRATEGY_TOWN_LOYALTY` | Strategic Town Loyalty.cpp:1658, 1911 | ВКЛ: лояльность → Lua; ВЫКЛ: C++ |
+| `LUA_OVERHEAD` | Tactical\Overhead.cpp:3449 | ВКЛ: `HandleAtNewGridNo` → Lua (с заполнением `PROFILLUA_*`); ВЫКЛ: чистый C++ |
+
+Также существует `LUACONSOLE` (Standard Gaming Platform\sgp.cpp:470, 1236, 1310) — интерактивная Lua-консоль по Alt+`\` (`USE_CONSOLE` = 0 в sgp.cpp:55, т.е. консоль выключена в текущей конфигурации). Обёртки `MakeMapsOnHardDrive`, `Music`, `InitStrategicLayer` (UB), `HandleNPCSystemEvent` переключателями не управляются.
+
+## 2. Точный статус каждого C++→Lua вызова (итоговая таблица)
+
+| Lua-функция | Статус | Путь вызова |
+| :--- | :--- | :--- |
+| `InitNewGame` | ✅ АКТИВЕН | Game Init.cpp:728 (`LUA_GAME_INIT_NEW_GAME`) |
+| `InitNPCs` | ✅ АКТИВЕН | Game Init.cpp:117 (`LUA_GAME_INIT_NPCS`) |
+| `InitStrategicLayer` (GameInit.lua, режим 2) | ✅ АКТИВЕН (только JA2UB) | Game Init.cpp:108 `InitCustomStrategicLayer` ← 444, 731 |
+| `InitStrategicLayer` (InitStrategicLayer.lua) | ✅ АКТИВЕН (только JA2UB) | Game Init.cpp:497 |
+| `MakeBadSectorListFromMapsOnHardDrive` | ✅ АКТИВЕН | mapscreen.cpp:5303, SaveLoadScreen.cpp:2569, SaveLoadGame.cpp:4688 |
+| `Music` | ✅ АКТИВЕН | Init.cpp:1482 |
+| `PrepareToExitIntroScreen` / `GetNextIntroVideo` / `SetIntroType` | ✅ АКТИВЕН | Intro.cpp:541/578/690 (`LUA_INTRO`) |
+| `HandleQuestCodeOnSectorEntry` / `HandleQuestCodeOnSectorExit` | ✅ АКТИВЕН | strategicmap.cpp:2763/2815 (`LUA_HANDLE_QUEST_CODE_ON_SECTOR`) |
+| `InternalStartQuest` / `InternalEndQuest` | ✅ АКТИВЕН | Quests.cpp:1860/1893 (`LUA_QUESTS`) |
+| `HandleAtNewGridNo` | ✅ АКТИВЕН | Overhead.cpp:3450 (`LUA_OVERHEAD`) |
+| `HandleStuffForNPCEscorted` / `CarmenLeavesSectorCallback` | ✅ АКТИВЕН | Interface Dialogue.cpp:1749/5240 (`LUA_INTERFACE_DIALOGUE`) |
+| `PerformItemAction` | ✅ АКТИВЕН | Explosion Control.cpp:3280 (`LUA_EXPLOSION_CONTROL`) |
+| `HandleEarlyMorningEvents` | ✅ АКТИВЕН | Strategic Event Handler.cpp:828 (`LUA_STRATEGY_EVENT_HANDLER`) |
+| `HandleLoyaltyChangeForNPCAction` / `HandleGlobalLoyaltyEvent` | ✅ АКТИВЕН | Strategic Town Loyalty.cpp:1912/1659 (`LUA_STRATEGY_TOWN_LOYALTY`) |
+| `BuildUndergroundSectorList` | ✅ АКТИВЕН | Campaign Init.cpp:406 (пропуск в MP при сложности 0) |
+| `GetLoadscreen` | ✅ АКТИВЕН | Loading Screen.cpp:431 |
+| `GetSectorName` | ✅ АКТИВЕН | strategicmap.cpp:3582 (`GetSectorIDString`) |
+| `InitializeMines` | ✅ АКТИВЕН | Strategic Mines.cpp:144 ← Game Init.cpp:468, mapscreen.cpp:7844 |
+| `InitializeHeadMiners` | ✅ АКТИВЕН | strategicmap.cpp:2712 |
+| `HourlyQuestUpdate` | ❌ ВЫКЛЮЧЕН переключателем | Hourly Update.cpp:281 — `LUA_HOURLY_QUEST_UPDATE` закомментирован (Luaglobal.h:26) |
+| `CheckFact` (C++→Lua) | ❌ ЗАКОММЕНТИРОВАН | Strategic\Quests.cpp:1142 |
+| `CheckForKingpinsMoneyMissing` (C++→Lua) | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:571 (C++-версия вызывается на стр. 689) |
+| `HandleDelayedItemsArrival` (C++→Lua) | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:419 (C++-версия работает: вызовы 556, 726) |
+| `HandleNPCDoAction` | ❌ ЗАКОММЕНТИРОВАН | Interface Dialogue.cpp:4514 |
+| `HandleNPCSystemEvent` | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:657 (C++ `HandleNPCSystemEvent` вызывается из Game Event Hook.cpp:303 по `EVENT_SET_BY_NPC_SYSTEM`) |
+| `HandlePossiblyDamagedPackage` | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:549 (внутри — вызов Lua закомментирован, работает C++ `#if 0`-логика; вызывается из Game Event Hook) |
+| `AddSecondAirportAttendant` | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:520 (Lua-вызов закомментирован; C++-версия дергается из Game Event Hook.cpp:306 по `EVENT_SECOND_AIRPORT_ATTENDANT_ARRIVED`) |
+| `SetPabloToUnbribed` | ❌ ЗАКОММЕНТИРОВАН | Strategic Event Handler.cpp:532 (работает C++-версия из `HandleNPCSystemEvent`) |
+| `CheckForMissingHospitalSupplies` | ❌ Lua-вызовов нет | C++-версия на стр. 1101 того же файла |
+| `HandleNPCTeamMemberDeath` | ❌ МЁРТВ | Обёртка есть (2633), вызова нет; C++ `HandleNPCTeamMemberDeath` вызывается из Soldier Ani.cpp:4315, но Lua не дергает |
+| `HandlePlayerTeamMemberDeath` | ❌ МЁРТВ | Обёртка есть (2655); C++-версия вызывается из Soldier Ani.cpp:4468 (через `HandlePlayerTeamMemberDeathAfterSkullAnimation`) |
+| `ExecuteStrategicEvent` | ❌ МЁРТВ | Обёртка есть (2677), вызовов нет |
+| `LoadScr` (`LuaIDScripts`) | ❌ МЁРТВ | Обёртка есть (2743), объявлена в LuaInitNPCs.h:83, вызовов нет |
+
+## 3. Контекст текущего профиля (`IniGlobal_0` / `IniGlobal_1`, LuaInitNPCs.cpp:887/916)
+
+Два экспортёра глобальных переменных, заполняемых из `Tactical\Overhead.cpp` (строки 2866–2873, в начале `HandleAtNewGridNo`):
+
+| Lua-глобал | Заполняется из | Значение |
+| :--- | :--- | :--- |
+| `ProfileIdsSectorX` | `PROFILLUA_sSectorX` = `pSoldier->sSectorX` | Сектор X солдата |
+| `ProfileIdsSectorY` | `PROFILLUA_sSectorY` | Сектор Y |
+| `ProfileIdbSectorZ` | `PROFILLUA_bSectorZ` | Уровень сектора (подземелье) |
+| `ProfileIdLevel` | `PROFILLUA_Level` = `pathing.bLevel` | Земля (0) / крыша (1) |
+| `ProfileIdubID` | `PROFILLUA_ubID` | Тактический ID солдата |
+| `ProfileIdsGridNo` | `PROFILLUA_sGridNo` | Текущая клетка |
+| `ProfileIdubDirectiono` | `PROFILLUA_ubDirectiono` = `ubDirection` | Направление взгляда |
+| `ProfileIdbTeam` | `PROFILLUA_bTeam` | Команда |
+| `ProfileId` | `PROFILLUA2_ubProfile` (IniGlobal_1) | ID профиля |
+
+⚠️ **Статус**: функции `IniGlobal_0`/`IniGlobal_1` определены, но **нигде не вызываются** в этой ветке (поиск по всему коду даёт только определения). Переменные `PROFILLUA_*` заполняются в `HandleAtNewGridNo`, но глобалы `ProfileId*` в Lua при этом **не попадают** — скрипт `Overhead.lua` получает только аргумент `ubProfile` через `LuaFunction(...).Param<int>(ProfileId)`. Если ваши скрипты опираются на `ProfileIdsSectorX` и т.п. — нужно добавить вызовы `IniGlobal_0(L)`/`IniGlobal_1(L)` в обёртку `LetLuaMyCustomHandleAtNewGridNo`.
+
+## 4. Хранилище персистируемых Lua-переменных (`gLuaGlobal[1000]`, LuaInitNPCs.cpp:872)
+
+| Аспект | Описание |
+| :--- | :--- |
+| Тип | `LUA_GLOBAL gLuaGlobal[1000]` — массив структур `{BOOLEAN fGlobalLuaBool; INT32 iGlobalLuaVal;}` |
+| Инициализация | `IniLuaGlobal()` (стр. 878) — обнуление; вызывается при старте |
+| Lua API | `SetGlobalBool(idx, v)`, `SetGlobalTrue/False(idx)`, `SetGlobalVal(idx, v)` — запись; `CheckGlobalBool`, `CheckGlobalVal`, `GetGlobalVal` — чтение (реализации `l_*`, стр. 7336–7417) |
+| Сейв | `SaveLuaGlobalToSaveGameFile` / `LoadLuaGlobalFromLoadGameFile` (стр. 12893/12905) — бинарная запись всего массива в сейв (вызовы из SaveLoadGame.cpp:3989/5570) |
+| Смысл | Единственный способ сохранить Lua-состояние между вызовами хуков (каждый хук = новое состояние) — скрипты хранят флаги здесь по числовым индексам 0–999 |
+
+## 5. Инфраструктурные классы моста (детально)
+
+### `LuaState` (lua\lua_state.cpp/.h)
+
+| Метод | Описание |
+| :--- | :--- |
+| `LuaState::INIT(lua::State, bool init_libs)` | Инициализация долгоживущего состояния по ID (`LUA_STATE`, `LUA_STATE_STRUCTURE`, `LUA_STATE_GUI`, `LUA_STATE_STRATEGIC_MINES_AND_UNDERGROUND`) |
+| `LuaState::INIT(bool init_libs)` | Создать временное состояние |
+| `GET(id)` / `CLOSE(id)` | Получить/закрыть состояние |
+| `EvalFile(filename)` | `luaL_loadfile` + `lua_pcall`; при ошибке — SGP-исключение с диагностикой |
+| `EvalString(str, len, id)` | `luaL_loadbuffer` + `lua_pcall`; перегрузки ASCII/UTF-16 (конвертация `vfs::String::as_utf8`); частичный ввод (`'<eof>'`) молча возвращается |
+| `CallFunction(name)` | Устаревший вызов без параметров: `lua_getglobal` + `lua_pcall` (0 аргументов, 1 результат) |
+| `registry()` | Доступ к `Registry` — таблицы `__CallBackRegistry` (SetCallback/GetCallback) и userdata |
+
+### `LuaFunction` (lua\lua_function.h/.cpp) — точная семантика
+
+```cpp
+LuaFunction(L, "Name")      // lua_getglobal + проверка lua_isfunction (m_is_function)
+  .Param<T>(v)              // lua_pushinteger/number/string/boolean; счётчик аргументов ++
+  .TParam(idx, v)           // запись в открытую таблицу (setValue по индексу)
+  .TableOpen() / .TableClose()   // вложенные таблицы: lua_newtable / stack pop, counter++
+  .Call(num_ret)            // lua_pcall(_L, counter, num_ret, 0); при ошибке SGP_THROW с текстом Lua-ошибки
+```
+Важно: `Param()` и `Call()` **не работают**, если глобал `Name` не является функцией (`is_function()` проверяет) — вызов тихо пропускается, `Call` вернёт `false`. Перегрузки `Param`: `std::string` (pushstring), `double` (pushnumber), `int` (pushinteger), `unsigned int` (pushnumber как double), `bool` (pushboolean).
+
+### `LuaTable` (lua\lua_table.h/.cpp)
+
+| Конструктор | Смысл |
+| :--- | :--- |
+| `LuaTable(L)` | Создать новую таблицу (`lua_newtable`) |
+| `LuaTable(L, st_off)` | Привязаться к значению на стеке |
+| `LuaTable(L, "global")` | Привязаться к глобальной таблице |
+| `LuaTable(table, idx)` | Вложенная таблица по строковому/числовому индексу |
+
+Методы: `getValue<T>(index, out)` / `setValue<T>(index, v)` для `std::string`, `double`, `int`, `unsigned int`, `bool` (а также шаблон `getValue<T*>(index)` для userdata-объектов, наследующих `LuaInterface`); `is_valid()`, `length()` (оператор `#`). Используется для парсинга возвратов `BuildUndergroundSectorList` и т.п.
+
+### `LuaInterface` / `LuaUserObject` (lua\lua_class_interface.h/.cpp) — ООП-экспорт C++ классов
+
+Механизм для экспорта C++-классов как Lua-объектов: `DECLARE_LUA_INTERFACE(BaseClass)` / `IMPLEMENT_LUA_INTERFACE(className, luaName, AttribArray)`; `luaExportClass<T>(L)` регистрирует интерфейс, `luaPushObject(L, name)` кладёт объект, `luaGetTypedUserData<T>(L, idx)` безопасно извлекает с проверкой типа (`luaL_typerror`). Метаметоды `__index`/`__newindex` (`luaGetObject`/`luaSetObject`) читают/пишут атрибуты из `LuaAttrib`-списков. ⚠️ В текущей ветке **не используется ни одним игровым классом** (поиск `IMPLEMENT_LUA_INTERFACE` по коду не даёт применений) — инфраструктура готова, но не задействована.
+
+### `LuaAttrib` (lua\Lua Interpreter.h) — дескриптор атрибута класса
+
+```cpp
+typedef struct { STR8 name; lua_CFunction get; lua_CFunction set; lua_CFunction call; lua_CFunction staticcall; } LuaAttrib;
+```
+`get`/`set` — свойства (работают через метаметоды), `call` — метод экземпляра, `staticcall` — статический метод класса. Так описаны `Soldier[]`, `Sector[]`, `MobileGroup[]`, `Environment[]`.
+
+## 6. Lua-консоль (отладка)
+
+| Аспект | Детали |
+| :--- | :--- |
+| Включение | Компиляция с `LUACONSOLE` + `USE_CONSOLE` (sgp.cpp:55; сейчас `USE_CONSOLE 0` — консоль выключена) |
+| Создание | `CreateConsole()` при старте (sgp.cpp:1236); `PollConsole()` на `WM_TIMER` (sgp.cpp:470) |
+| Активация | **Alt + `\`** (код 219) — создаёт консоль, выводит «LUA console ready» (sgp.cpp:625) |
+| Выполнение | `WM_INPUTREADY` → `EvalLua(wstring)` (sgp.cpp:642) — выполняет строку в **долгоживущем** состоянии `InitializeLua()` |
+| Доступно | `Soldiers[...]`, `Sectors[...]`, `MobileGroups`, `Environment`, `wstring` — т.е. все объектные классы Части 3 |
+
+## 7. Замечания к ведению модов
+
+1. **Чтобы включить почасовой Lua-апдейт**: раскомментируйте `LUA_HOURLY_QUEST_UPDATE` в `Strategic\Luaglobal.h` — `HourlyQuestUpdate` начнёт вызывать `scripts\HourlyUpdate.lua` вместо C++-логики (проверьте полноту портирования: в C++-ветке есть ещё `DecayTacticalMoraleModifiers` и др.).
+2. **Чтобы реанимировать событийные хуки** (`HandleNPCSystemEvent`, `CheckFact` C++→Lua и т.д.): раскомментируйте соответствующие строки вызовов (см. таблицу статусов) — обёртки полностью рабочие.
+3. **Скрипты перечитываются при каждом вызове**: правки в `scripts\*.lua` подхватываются без перезапуска игры, но и производительность (файловое чтение при каждом вызове) стоит учитывать — критичные по частоте хуки (`GetSectorName` вызывается постоянно при прорисовке карты!) работают через долгоживущее состояние подземелий, а не через `LuaScopeState`.
+4. **Ошибки Lua не фатальны** в старых хуках (возврат `false` при `luaL_dostring` с TODO-логом), но в новых (`LuaScopeState` + `SGP_THROW_IFFALSE`) пробрасывают исключение, которое ловится в главном цикле (sgp.cpp, `catch(sgp::Exception)`) и показывает окно ошибки.
 
 ---
 
