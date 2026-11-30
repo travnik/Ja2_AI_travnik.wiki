@@ -7,6 +7,7 @@
 * [[Просмотр крафтов предмета (View Crafts)|Просмотр-крафтов-предмета-(View-Crafts)]]
 * [[Шаблоны экипировки (Gear Templates)|Шаблоны-экипировки-(Gear-Templates)]]
 * [[Выбор снаряжения IMP (IMP Gear Selection)|Выбор снаряжения IMP (IMP Gear Selection)]]
+* [[Допрос военнопленных|Допрос военнопленных]]
 
 ### Механика через Lua
 * [[Ночные лесные засады (Night Forest Ambush)|Ночные-лесные-засады-(Night-Forest-Ambush)]]
