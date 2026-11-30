@@ -8,6 +8,7 @@
 * [[Шаблоны экипировки (Gear Templates)|Шаблоны-экипировки-(Gear-Templates)]]
 * [[Выбор снаряжения IMP (IMP Gear Selection)|Выбор снаряжения IMP (IMP Gear Selection)]]
 * [[Допрос военнопленных|Допрос военнопленных]]
+* [[Генерация случайного лута в контейнерах (Container Loot)|Генерация случайного лута в контейнерах (Container Loot)]]
 
 ### Механика через Lua
 * [[Ночные лесные засады (Night Forest Ambush)|Ночные-лесные-засады-(Night-Forest-Ambush)]]
