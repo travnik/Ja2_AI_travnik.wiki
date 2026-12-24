@@ -1,11 +1,5 @@
 # Interactive Actions — интерактивные структуры (описание фичи)
 
-> travnik: подробное описание фичи для игрока и моддера. Порт из JA2 1.13
-> (Flugente, r8278+, core commit `99f5be0e`) в сборку r7609 + AI.
-> Техническая часть (архитектура, API, точки интеграции) — в
-> `docs/interactive_actions_implementation.md`. Отчёт о ходе порта —
-> в `docs/interactive_actions_status.md`.
-
 ---
 
 ## 1. Что это
